@@ -1,0 +1,5 @@
+reference/
+__pycache__/
+*.pyc
+POLISH_BRIEF.md
+REVIEW_CODEX_*.md

@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""glyphscapes – living ASCII scenes for the terminal.
+
+  glyphscapes                 pick a scene from a menu
+  glyphscapes waves           run one scene (Ctrl-C quits); --speed 0.6, --fps 60
+  glyphscapes all             every scene in turn, 20 s each (--each 30)
+  glyphscapes play FILE       any video, GIF or image as coloured ASCII
+  glyphscapes list            list the scenes
+"""
+import importlib.util
+import os
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+SCENES = os.path.join(HERE, "scenes")
+sys.path.insert(0, HERE)
+
+ORDER = ["waves", "snowlight", "sakura", "fireworks", "christmas", "hangang", "canal", "aurora", "rain"]
+
+
+def available():
+    have = {f[:-3] for f in os.listdir(SCENES) if f.endswith(".py") and not f.startswith("_")}
+    return [s for s in ORDER if s in have] + sorted(have - set(ORDER))
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(SCENES, name + ".py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def describe(name):
+    try:
+        doc = (load(name).__doc__ or "").strip().splitlines()
+        return doc[0] if doc else ""
+    except Exception as e:  # a broken scene shouldn't break the menu
+        return f"(error: {e})"
+
+
+def run_scene(name, argv):
+    sys.argv = [name] + argv
+    import engine
+    engine.main(load(name).scene)
+
+
+def main():
+    args = sys.argv[1:]
+    scenes = available()
+    if args and args[0] in ("-h", "--help", "help"):
+        print(__doc__.strip())
+        return
+    if args and args[0] == "list":
+        for s in scenes:
+            print(f"  {s:<11} {describe(s)}")
+        return
+    if args and args[0] == "play":
+        sys.argv = ["play"] + args[1:]
+        import player
+        player.main()
+        return
+    if args and args[0] == "all":
+        import argparse
+        import engine
+        ap = argparse.ArgumentParser(prog="glyphscapes all")
+        ap.add_argument("--each", type=float, default=20)
+        ap.add_argument("--speed", type=float, default=1.0)
+        ap.add_argument("--keep-background", action="store_true")
+        a = ap.parse_args(args[1:])
+        if a.each <= 0 or a.speed <= 0:
+            ap.error("--each and --speed must be positive")
+        with engine.Screen(border=not a.keep_background) as scr:
+            while True:
+                for s in scenes:
+                    engine.run(engine.faded(load(s).scene, a.each), scr,
+                               speed=a.speed, seconds=a.each / a.speed)
+        return
+    if args and args[0] in scenes:
+        run_scene(args[0], args[1:])
+        return
+    if args:
+        print(f"no scene called {args[0]!r}. Scenes: {', '.join(scenes)}", file=sys.stderr)
+        sys.exit(2)
+    # menu
+    for i, s in enumerate(scenes, 1):
+        print(f"  {i}. {s:<11} {describe(s)}")
+    print(f"  {len(scenes) + 1}. all         every scene in turn")
+    try:
+        pick = input("scene: ").strip()
+    except (EOFError, KeyboardInterrupt):
+        return
+    if pick.isdigit() and 1 <= int(pick) <= len(scenes):
+        run_scene(scenes[int(pick) - 1], [])
+    elif pick == str(len(scenes) + 1) or pick == "all":
+        sys.argv = ["ascii-art", "all"]
+        main_all()
+    elif pick in scenes:
+        run_scene(pick, [])
+
+
+def main_all():
+    sys.argv = ["ascii-art", "all"]
+    main()
+
+
+if __name__ == "__main__":
+    main()
